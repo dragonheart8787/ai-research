@@ -1041,6 +1041,61 @@ class SqliteRepository:
                 continue
         return done
 
+    def _recover_run_row(self, conn: sqlite3.Connection, r: sqlite3.Row) -> RecoveryAction | None:
+        """Recovery rules for one `running` run whose lease is gone. None: its task had already left `running`, so only the run is closed."""
+        run_id = str(r["run_id"])
+        now = self.clock.now_ms()
+        task = self._load_task(conn, r["task_id"])
+        side = self._effective_side_effectful(task)
+        err = ErrorRecord(ts_ms=now, attempt=task.attempt_count, error_class="crash_recovery", retryable=not side,
+                          detail=f"lease of worker {r['lease_owner']} expired or owner is dead")
+        if task.state is not TaskState.RUNNING:
+            conn.execute("UPDATE runs SET state='abandoned', ended_at_ms=? WHERE run_id=?", (now, run_id))
+            self._orphan_run_artifacts(conn, run_id, "abandoned")
+            return None
+        self._close_reservation(conn, task, task.attempt_count, run_id=run_id, settle=True, usage=None)  # worst case
+        if side:
+            self._apply(conn, task, Event.BLOCK, SYSTEM, GuardContext(block_reason=BlockReason.CRASH_RECOVERY_DECISION),
+                        reason="side-effectful task: human decision required", error=err, run_end=RunState.ABANDONED)
+            act = RecoveryAction(run_id, task.task_id, "blocked", "side-effectful; never auto-rerun")
+        else:
+            ctx = GuardContext(error_retryable=True)
+            if run_guard("retry_allowed", self._guard_input(conn, task, SYSTEM, ctx)) is None:
+                res = self._reserve(conn, task)
+                if res.ok:
+                    self._apply(conn, task, Event.RETRY, SYSTEM, ctx, reason="lease expired; requeued", error=err,
+                                run_end=RunState.ABANDONED)
+                    act = RecoveryAction(run_id, task.task_id, "requeued", "retry allowed")
+                else:
+                    self._apply(conn, task, Event.BLOCK, SYSTEM,
+                                GuardContext(block_reason=BlockReason.CREDIT_EXHAUSTED if res.credit else BlockReason.BUDGET_INSUFFICIENT),
+                                reason=f"requeue blocked: {res.reason}", error=err, run_end=RunState.ABANDONED)
+                    act = RecoveryAction(run_id, task.task_id, "blocked", f"budget: {res.reason}")
+            else:
+                self._apply(conn, task, Event.FAIL, SYSTEM, ctx, reason="lease expired; retries exhausted", error=err,
+                            run_end=RunState.ABANDONED)
+                act = RecoveryAction(run_id, task.task_id, "failed", "retries exhausted")
+        return act
+
+    def recover_lost_run(self, run_id: str, worker_id: str, detail: str, *, actor: Actor = SYSTEM) -> RecoveryAction | None:
+        """The worker that owned `run_id` found its lease lost and gives the run up. Audits the loss and applies the normal recovery rules at once.
+
+        Deliberately does NOT look at the lease expiry again: after a forward jump the wall clock may already have moved back, and the lease
+        would seem valid although its owner has stopped working. If the run has already ended (cancelled, timed out, recovered by another
+        process) only the loss is audited.
+        """
+        with self._denial_scope(actor, "run.recover"), self._tx() as conn:
+            self._check_actor(conn, actor)
+            authorize(actor.kind, "run.recover")
+            r = conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
+            if r is None:
+                raise NotFound(f"run {run_id!r}")
+            mine = r["state"] == "running" and r["lease_owner"] == worker_id
+            self._append_event(conn, "run.lease_lost", SYSTEM, task_id=r["task_id"], run_id=run_id, payload={
+                "worker_id": worker_id, "detail": detail[:500], "run_state": r["state"], "lease_expires_at_ms": r["lease_expires_at_ms"],
+                "result": "discarded"})
+            return self._recover_run_row(conn, r) if mine else None
+
     def recover_leases(self, current_worker_id: str | None = None, *, actor: Actor = SYSTEM) -> RecoveryReport:
         """Deterministic recovery (ordered by run_seq) of runs whose lease expired, or whose owner is not `current_worker_id`.
 
@@ -1060,38 +1115,9 @@ class SqliteRepository:
                 r = conn.execute("SELECT * FROM runs WHERE run_id=? AND state='running'", (run_id,)).fetchone()
                 if r is None:
                     continue
-                now = self.clock.now_ms()
-                task = self._load_task(conn, r["task_id"])
-                side = self._effective_side_effectful(task)
-                err = ErrorRecord(ts_ms=now, attempt=task.attempt_count, error_class="crash_recovery", retryable=not side,
-                                  detail=f"lease of worker {r['lease_owner']} expired or owner is dead")
-                if task.state is not TaskState.RUNNING:
-                    conn.execute("UPDATE runs SET state='abandoned', ended_at_ms=? WHERE run_id=?", (now, run_id))
-                    self._orphan_run_artifacts(conn, run_id, "abandoned")
-                    continue
-                self._close_reservation(conn, task, task.attempt_count, run_id=run_id, settle=True, usage=None)  # worst case
-                if side:
-                    self._apply(conn, task, Event.BLOCK, SYSTEM, GuardContext(block_reason=BlockReason.CRASH_RECOVERY_DECISION),
-                                reason="side-effectful task: human decision required", error=err, run_end=RunState.ABANDONED)
-                    act = RecoveryAction(run_id, task.task_id, "blocked", "side-effectful; never auto-rerun")
-                else:
-                    ctx = GuardContext(error_retryable=True)
-                    if run_guard("retry_allowed", self._guard_input(conn, task, SYSTEM, ctx)) is None:
-                        res = self._reserve(conn, task)
-                        if res.ok:
-                            self._apply(conn, task, Event.RETRY, SYSTEM, ctx, reason="lease expired; requeued", error=err,
-                                        run_end=RunState.ABANDONED)
-                            act = RecoveryAction(run_id, task.task_id, "requeued", "retry allowed")
-                        else:
-                            self._apply(conn, task, Event.BLOCK, SYSTEM,
-                                        GuardContext(block_reason=BlockReason.CREDIT_EXHAUSTED if res.credit else BlockReason.BUDGET_INSUFFICIENT),
-                                        reason=f"requeue blocked: {res.reason}", error=err, run_end=RunState.ABANDONED)
-                            act = RecoveryAction(run_id, task.task_id, "blocked", f"budget: {res.reason}")
-                    else:
-                        self._apply(conn, task, Event.FAIL, SYSTEM, ctx, reason="lease expired; retries exhausted", error=err,
-                                    run_end=RunState.ABANDONED)
-                        act = RecoveryAction(run_id, task.task_id, "failed", "retries exhausted")
-                actions.append(act)
+                act = self._recover_run_row(conn, r)
+                if act is not None:
+                    actions.append(act)
         with self._tx() as conn:
             self._append_event(conn, "recovery.completed", SYSTEM, payload={
                 "abandoned": len(actions), "requeued": sum(a.action == "requeued" for a in actions),
@@ -1261,7 +1287,7 @@ class SqliteRepository:
                             actor: Actor = SYSTEM) -> AuditEvent:
         """Audited errors raised outside a state change (e.g. routing failures). Event types are allow-listed."""
         if event_type not in {"agent.route_failed", "worker.error", "adapter.response_rejected", "adapter.response_received",
-                              "env.forbidden_refused", "env.forbidden_present_on_host", "billing.integrity_mismatch", "quota.probe",
+                              "run.start_deferred", "env.forbidden_refused", "env.forbidden_present_on_host", "billing.integrity_mismatch", "quota.probe",
                               "egress.denied"}:
             raise ValueError(f"event type {event_type!r} is not allowed here")
         with self._denial_scope(actor, "audit.append_system_event", task_id), self._tx() as conn:

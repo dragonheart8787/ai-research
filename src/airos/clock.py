@@ -1,4 +1,5 @@
-"""Injectable clock. All timestamps are UTC epoch milliseconds."""
+"""Injectable WALL clock. All persisted timestamps are UTC epoch milliseconds, because they must mean the same to every process and
+survive a restart. In-process waiting (heartbeat schedule, run limit) does not use this clock: see airos.agents.worker."""
 from __future__ import annotations
 
 import time
@@ -26,5 +27,10 @@ class FakeClock:
     def advance(self, ms: int) -> int:
         if ms < 0:
             raise ValueError("time only moves forward")
+        self._now += ms
+        return self._now
+
+    def jump(self, ms: int) -> int:
+        """A wall-clock step in either direction, as NTP or a host resume can cause."""
         self._now += ms
         return self._now

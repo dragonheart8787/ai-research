@@ -54,7 +54,7 @@ Planned items in PROPOSAL §12 that do **not** exist: `containers/`, `migrations
 | Authorization matrix; denial audit | `security/permissions.json`, repo | tested |
 | Approvals bound to contract version + hash; humans only | repo | tested |
 | Budgets: task/root/global + `agent_sdk_credit` pool and role allocations; reconciliation; credit exhaustion | repo, `persistence/budget_sql.py` | tested |
-| Worker: leases, heartbeats, wall-clock timeouts, recovery | `agents/worker.py` | tested (fake clock; one real-clock heartbeat test) |
+| Worker: leases, heartbeats, wall-clock timeouts, recovery | `agents/worker.py` | tested (fake clock; one real-clock heartbeat test); clock rules in `M4B-NOTES.md` |
 | Artifacts: content-addressed store, lineage, orphaning | `artifacts.py`, repo | tested |
 | Mock adapters for all five roles | `agents/adapters.py` | tested; used by the demo |
 | Real adapters (Planner `claude -p`, Director `codex exec`, Executor SDK loop, ChatGPT Work git handoff) | `agents/real/` | tested **against synthetic fixtures only**; the real CLIs' behaviour is not verified; all disabled by default |

@@ -1,7 +1,28 @@
 """Operational limits (PROPOSAL 4.4). Defaults; hard caps are enforced in schemas."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+from decimal import Decimal
+
+MIN_LEASE_TTL_MS = 2_000
+MIN_HEARTBEATS_PER_LEASE = 10
+DEFAULT_HEARTBEAT_INTERVAL_S = 5.0
+
+
+def check_lease_ttl(ttl_ms: int) -> None:
+    if isinstance(ttl_ms, bool) or not isinstance(ttl_ms, int) or ttl_ms < MIN_LEASE_TTL_MS:
+        raise ValueError(f"lease_ttl_ms must be an integer of at least {MIN_LEASE_TTL_MS} ms, not {ttl_ms!r}")
+
+
+def check_heartbeat_interval(interval_s: float, ttl_ms: int) -> None:
+    """The lease must outlive at least 10 heartbeat intervals. Compared as decimals, so that e.g. 1.1 s against 11 s is exact."""
+    check_lease_ttl(ttl_ms)
+    if isinstance(interval_s, bool) or not isinstance(interval_s, (int, float)) or not math.isfinite(interval_s) or interval_s <= 0:
+        raise ValueError(f"the heartbeat interval must be a finite number of seconds above 0, not {interval_s!r}")
+    if Decimal(repr(interval_s)) * 1000 * MIN_HEARTBEATS_PER_LEASE > ttl_ms:
+        raise ValueError(f"a heartbeat every {interval_s} s is too slow for a lease of {ttl_ms} ms: "
+                         f"the lease must be at least {MIN_HEARTBEATS_PER_LEASE} intervals long")
 
 
 @dataclass(frozen=True)
@@ -33,6 +54,9 @@ class Limits:
     pool_token_limit: int = 10**12      # the credit is dollar-denominated; tokens are not the constraint
     director_max_runs_per_day: int = 0  # the Director has no dollar pool; the human sets a run cap (0 = cannot run)
     drift_flag_ratio_ppm: int = 150_000  # reconciliation drift above 15 % of the monthly cap is flagged
+
+    def __post_init__(self) -> None:
+        check_lease_ttl(self.lease_ttl_ms)
 
     def backoff_ms(self, attempt: int) -> int:
         """Deterministic exponential backoff (no jitter in M1; jitter is a scheduler concern)."""

@@ -210,7 +210,7 @@ Cancellation of a parent cancels all non-terminal descendants in one transaction
 | `max_children_per_task` | 8 | 16 | |
 | `max_total_tasks_per_root` | 25 | 100 | Counted over all non-`draft`-cancelled descendants incl. retries/supersedes; raising above 25 needs a human approval of type `limit_increase` |
 | `max_concurrent_runs` global / per role | 2 / 1 | 8 / 2 | |
-| Lease TTL / heartbeat interval | 60 s / 15 s | — | Expiry = 4 missed heartbeats |
+| Lease TTL / heartbeat interval | 60 s / 5 s (amended in M4b, was 15 s) | — | TTL >= 2 s and >= 10 intervals, enforced |
 | Approval request TTL / approval grant validity | 72 h / 7 d | — | |
 | `blocked` TTL / `review` TTL | 7 d / 72 h | — | |
 | `max_artifact_bytes` | 25 MiB | 256 MiB | |
@@ -435,7 +435,7 @@ Notes: 1 only if `director_may_create_root=true` (default **false**). 2 only for
 - Handoff dispatch deterministic path + content ⇒ re-dispatch is a no-op.
 
 ### 8.2 Lease and heartbeat
-Worker identity `worker_id` = UUID generated at process start. `runs.lease_expires_at = now + 60 s`, extended every 15 s by `UPDATE runs SET heartbeat_at=?, lease_expires_at=? WHERE run_id=? AND lease_owner=? AND state IN ('leased','running')` (0 rows updated ⇒ lease lost ⇒ the worker MUST stop the agent and discard its result). The watchdog (every 5 s) handles `lease_expires_at < now` ⇒ `abandoned` ⇒ T18/T21 per §4.3. `awaiting_external` runs use `external_deadline`, not the lease.
+Worker identity `worker_id` = UUID generated at process start. `runs.lease_expires_at = now + 60 s`, extended every 5 s (amended in M4b, was 15 s) by `UPDATE runs SET heartbeat_at=?, lease_expires_at=? WHERE run_id=? AND lease_owner=? AND state IN ('leased','running')` (0 rows updated ⇒ lease lost ⇒ the worker MUST stop the agent and discard its result). The watchdog (every 5 s) handles `lease_expires_at < now` ⇒ `abandoned` ⇒ T18/T21 per §4.3. `awaiting_external` runs use `external_deadline`, not the lease.
 
 ### 8.3 Deterministic recovery on process start (in order; each step audited as `recovery.*`)
 1. Acquire an exclusive `flock` on `data/airos.lock`; if held, exit non-zero (no second control plane on the same DB).

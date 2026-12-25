@@ -8,7 +8,7 @@ Status key: **done (tested offline)**, **spec-only**, **blocked**, **optional**.
 | M1 domain + persistence; M2 governance + mock flow; M3 real adapters behind synthetic fixtures + git handoff | done (tested offline) |
 | Part A (subscription-only auth, credit pool, billing-integrity hold, orphans) | done (tested offline) |
 | M4a sandbox as specs, policy and a fake-docker runner | done, **spec-only: isolation not verified** (ADR-0013) |
-| M4b Part 1, real sandbox | rebuild started: Docker gate and endpoint policy only (`M4B-NOTES.md`) |
+| M4b Part 1, real sandbox | rebuild started: Docker gate, endpoint policy, lease safety (`M4B-NOTES.md`) |
 | M4b Part 2, live contract check | **blocked** (ADR-0014) |
 | M5 AI Scientist v3 isolation | **blocked**; the adapter is a fail-closed stub |
 
@@ -37,5 +37,5 @@ items. (Interface details: `INTERFACES.md`.) A similar human-in-the-loop pattern
 - **Clock-divergence guard** (each heartbeat, compare the wall-clock delta with the monotonic delta; on divergence pause expiry decisions, write a `clock_anomaly`
   audit event, never re-run side-effectful tasks). **Deferred because** it was designed only from a reported, unreproduced WSL2 clock anomaly
   (`M4B-DESIGN-RECORD.md` section a); the cause was never proven, the code was lost with the session, and nothing in this repository runs under such a clock.
-  It is also reasonable to implement it together with the lease-TTL rules from that record (TTL >= 2 s and >= 10x heartbeat; heartbeats on the monotonic clock).
+  The lease rules from that record (TTL >= 2 s and >= 10 heartbeat intervals; heartbeats on the monotonic clock) are implemented since M4b slice 2; the guard is not.
 - Per-role egress proxy, executor image and container-backed `AgentLoop`: part of the blocked M4b.
