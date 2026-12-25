@@ -1,0 +1,10 @@
+# Docker endpoint and base image for REAL-container runs (M4b). No secrets here. Loaded by airos.sandbox.endpoint, which fails closed.
+# The endpoint must be a unix socket under /run/user/<uid>/ of the user running airos (rootless Docker). Change the uid if yours is not 1000;
+# /var/run/docker.sock, tcp://, ssh:// and anything under /mnt/wsl are refused whatever is written here.
+
+[docker]
+endpoint = "unix:///run/user/1000/docker.sock"
+
+[images]
+# alpine:3.20, pinned by digest (how it was checked: docs/architecture/M4B-NOTES.md)
+base = "alpine@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc"

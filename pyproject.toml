@@ -31,7 +31,7 @@ filterwarnings = [
 ]
 markers = [
     "spec_only: checks a container run spec only; isolation NOT verified",
-    "docker_real: needs a real Docker daemon and AIROS_TEST_DOCKER=1; SKIPPED everywhere else (written in M4a, never executed there)",
+    "docker_real: needs a real rootless Docker daemon; selected by AIROS_REQUIRE_DOCKER=1 (or AIROS_TEST_DOCKER=1), SKIPPED otherwise",
 ]
 
 [tool.ruff]

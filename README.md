@@ -11,18 +11,19 @@ results. Everything runs in **mock mode** by default; real adapters are disabled
 | [`docs/architecture/ROADMAP.md`](docs/architecture/ROADMAP.md) | integration roadmap and what is blocked |
 | [`docs/architecture/PROPOSAL.md`](docs/architecture/PROPOSAL.md) | original design (amended; ARCHITECTURE wins where they differ) |
 | [`docs/adr/`](docs/adr/README.md) | decision records |
-| `docs/architecture/M1..M4A-NOTES.md`, `M4B-HANDOFF.md`, `M4B-DESIGN-RECORD.md` | per-milestone notes; the last two are historical/unverified (see ADR-0014) |
+| `docs/architecture/M1..M4B-NOTES.md`, `M4B-HANDOFF.md`, `M4B-DESIGN-RECORD.md` | per-milestone notes; the last two are historical/unverified (see ADR-0014) |
 
 ## Status
 M1 (domain + persistence), M2 (governance, mock agents, minimal API), M3 (real adapters against synthetic fixtures, git handoff), the subscription-only
 authentication change, and M4a (container specs and policy, **isolation not verified**) are implemented and tested offline. M4b and M5 are **blocked on a
-revocable credential path**; see the roadmap. No provider CLI, container or network is used by the test suite.
+revocable credential path**; see the roadmap. The M4b rebuild has begun (Docker gate and
+endpoint policy only: [`M4B-NOTES.md`](docs/architecture/M4B-NOTES.md)). By default the test suite uses no provider CLI, container or network.
 
 ## Run locally in mock mode (no credentials, no network, no containers)
 Needs Python 3.11 and [`uv`](https://docs.astral.sh/uv/) (the hash-locked environment is compiled for 3.11).
 ```
 bash scripts/sync_env.sh                     # creates .venv exactly from requirements/dev.lock and verifies it
-.venv/bin/python -m pytest -q                # expected: 708 passed, 6 skipped (the 6 are real-container tests, skipped without a Docker daemon)
+.venv/bin/python -m pytest -q                # expected: 806 passed, 10 skipped (real-container tests, opt-in: see M4B-NOTES.md)
 .venv/bin/ruff check src tests && .venv/bin/mypy --strict src
 .venv/bin/python scripts/mock_demo.py        # one task: create -> approve -> run (mock) -> human accept; prints the audit-chain verdict
 ```

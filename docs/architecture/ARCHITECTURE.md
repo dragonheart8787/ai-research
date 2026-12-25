@@ -24,18 +24,19 @@ requirements/dev.lock          hash-locked environment (uv); scripts/check_lock.
 config/
   agents.toml                  per-role settings, NO secrets; every real role disabled; attestation false
   egress.toml                  egress allow-list as data, default deny (host names are assumptions)
+  sandbox.toml                 Docker endpoint and digest-pinned base image (M4b)
   pricing.example.json         price-table example (schema airos-prices/2)
 docs/
   adr/                         ADR-0001..0014 (see its README)
-  architecture/                PROPOSAL, ARCHITECTURE (this), INTERFACES, ROADMAP, M1..M4A notes, M4B-HANDOFF, M4B-DESIGN-RECORD
-docker/test-image/Dockerfile   throwaway busybox image for the (skipped) real-container tests
+  architecture/                PROPOSAL, ARCHITECTURE (this), INTERFACES, ROADMAP, M1..M4B notes, M4B-HANDOFF, M4B-DESIGN-RECORD
+docker/test-image/Dockerfile   throwaway digest-pinned alpine image for the (skipped) M4a bind-mount container tests
 scripts/                       mock_demo.py, sync_env.sh, check_lock.py
 src/airos/
   domain/                      pure logic: schemas (contracts), state machine, guards, limits
   persistence/                 SqliteRepository, budget SQL, migrations 0001..0009, interfaces
   agents/                      adapters (mock), registry (gates), worker (leases, heartbeats, timeouts), runner
   agents/real/                 cli (CliRunner seam), cli_adapters (Planner, Director), claude_executor, handoff (git), factory, common
-  sandbox/                     spec (container run specs), egress, runner (container CLI runner), checks, live_check (fail-closed stub)
+  sandbox/                     spec (container run specs), endpoint (which daemon may be used), egress, runner (container CLI runner), checks, live_check (fail-closed stub)
   security/permissions.json    the action x principal matrix
   api/app.py                   FastAPI: operator-token mutations, read-only status
   auth.py config.py pricing.py redaction.py artifacts.py audit.py verifier.py quota_probe.py clock.py canonical.py errors.py
@@ -68,5 +69,5 @@ human sets `usage_credits_attested_off = true` (with a date) in `config/agents.t
 auth path is compared with the expected one; a mismatch holds the task for a human.
 
 ## What no test here exercises
-Real provider CLIs; any container, rootless Docker, egress blocking, cgroup limits; token handling by a real CLI; the clock behaviour reported in
+Real provider CLIs; container isolation, egress blocking, cgroup limits (one opt-in test starts a container; `M4B-NOTES.md` lists what it shows); token handling by a real CLI; the clock behaviour reported in
 `M4B-DESIGN-RECORD.md`. See ROADMAP and ADR-0013/0014.

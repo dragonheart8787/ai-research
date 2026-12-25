@@ -57,7 +57,7 @@ Expected: ruff and mypy clean; `708 passed, 6 skipped`. The 6 skips are `tests/t
 
 ## 4. Real-container tests (the M4b core)
 ```bash
-docker build -t airos-local/test:dev docker/test-image        # busybox + USER 10001; no credentials
+docker build -t airos-local/test:dev docker/test-image        # alpine + USER 10001; no credentials
 AIROS_TEST_DOCKER=1 .venv/bin/python -m pytest tests/test_container_real.py -v -rs
 ```
 Expected if everything we wrote is right: `6 passed`, 0 skipped. Each test and what a PASS means (and does not):

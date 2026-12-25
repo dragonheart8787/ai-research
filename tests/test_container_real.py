@@ -1,14 +1,11 @@
-"""REAL container tests. WRITTEN IN M4a, NEVER EXECUTED THERE: no Docker daemon existed in the build environment, so every test in this module is
-SKIPPED and must be reported as SKIPPED, never as passing. They run only when BOTH hold:
-  1. AIROS_TEST_DOCKER=1 is set (explicit opt-in by the human on the VM), and
-  2. a Docker daemon socket exists (DOCKER_HOST=unix://... or /var/run/docker.sock or /run/user/<uid>/docker.sock),
-and they need a local test image (AIROS_TEST_IMAGE, default airos-local/test:dev: a small busybox-like image with id, touch, grep, env, ls, wget).
-See docs/architecture/M4B-HANDOFF.md for the exact commands and what each result proves."""
+"""REAL container tests, written in M4a around host BIND MOUNTS and never executed so far. They stay a separate opt-in, AIROS_TEST_DOCKER=1, and
+AIROS_REQUIRE_DOCKER=1 alone does not select them: they mount host directories into containers (not allowed in M4b, whose replacement is per-run
+volumes) and need a local image that has to be built first (AIROS_TEST_IMAGE, default airos-local/test:dev, docker/test-image/Dockerfile).
+Once selected they go through tests/docker_gate.py: a refused endpoint or Docker Desktop fails, and so does a missing daemon or image when
+AIROS_REQUIRE_DOCKER=1. See docs/architecture/M4B-NOTES.md."""
 from __future__ import annotations
 
 import os
-import stat
-import subprocess
 import uuid
 from pathlib import Path
 
@@ -18,44 +15,26 @@ from airos.agents.real.cli import CliInvocation
 from airos.auth import build_adapter_env
 from airos.sandbox.runner import ContainerCliRunner, SubprocessDockerClient
 from airos.sandbox.spec import SandboxPolicy
+from tests import docker_gate
 
+_SKIP = "" if os.environ.get("AIROS_TEST_DOCKER") == "1" else (
+    "SKIPPED: AIROS_TEST_DOCKER=1 is not set (M4a container tests: they bind-mount host directories and need a locally built image)")
 
-def _socket_exists() -> bool:
-    candidates = []
-    host = os.environ.get("DOCKER_HOST", "")
-    if host.startswith("unix://"):
-        candidates.append(host[len("unix://"):])
-    candidates += ["/var/run/docker.sock", f"/run/user/{os.getuid()}/docker.sock"]
-    for c in candidates:
-        try:
-            if stat.S_ISSOCK(os.stat(c).st_mode):
-                return True
-        except OSError:
-            continue
-    return False
-
-
-if os.environ.get("AIROS_TEST_DOCKER") != "1":
-    _SKIP = "SKIPPED: AIROS_TEST_DOCKER=1 is not set (real-container tests are opt-in and run only on the human's VM)"
-elif not _socket_exists():
-    _SKIP = "SKIPPED: no Docker daemon socket found"
-else:
-    _SKIP = ""
-
-pytestmark = [pytest.mark.docker_real, pytest.mark.skipif(bool(_SKIP), reason=_SKIP or "docker available")]
+pytestmark = [pytest.mark.docker_real, pytest.mark.skipif(bool(_SKIP), reason=_SKIP or "selected")]
 
 IMAGE = os.environ.get("AIROS_TEST_IMAGE", "airos-local/test:dev")
 ROLE = "planner"
 
 
-def _docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["docker", *args], capture_output=True, text=True, check=check, timeout=120)  # noqa: S603,S607
+def _docker(*args: str, check: bool = True):
+    r = docker_gate.docker(docker_gate.config().endpoint, *args)
+    assert not check or r.returncode == 0, r.stderr
+    return r
 
 
 @pytest.fixture(scope="module", autouse=True)
-def _image_present():
-    if _docker("image", "inspect", IMAGE, check=False).returncode != 0:
-        pytest.skip(f"SKIPPED: test image {IMAGE!r} is not present locally (build or load it first)")
+def _gate():
+    docker_gate.enforce(IMAGE)
 
 
 @pytest.fixture(scope="module")
@@ -69,7 +48,7 @@ def internal_network():
 @pytest.fixture
 def runner(tmp_path: Path, internal_network):
     pol = SandboxPolicy(run_root=tmp_path / "ws", images={ROLE: IMAGE, "executor": IMAGE, "director": IMAGE}, require_image_digest=False,
-                        docker_host=os.environ.get("DOCKER_HOST"))
+                        docker_host=docker_gate.config().endpoint)
     return ContainerCliRunner(pol, SubprocessDockerClient(), {ROLE: "AIROS_CLAUDE_TOKEN_PLANNER"})
 
 

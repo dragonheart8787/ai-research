@@ -8,7 +8,8 @@ Status key: **done (tested offline)**, **spec-only**, **blocked**, **optional**.
 | M1 domain + persistence; M2 governance + mock flow; M3 real adapters behind synthetic fixtures + git handoff | done (tested offline) |
 | Part A (subscription-only auth, credit pool, billing-integrity hold, orphans) | done (tested offline) |
 | M4a sandbox as specs, policy and a fake-docker runner | done, **spec-only: isolation not verified** (ADR-0013) |
-| M4b real sandbox, live contract check | **blocked** (ADR-0014) |
+| M4b Part 1, real sandbox | rebuild started: Docker gate and endpoint policy only (`M4B-NOTES.md`) |
+| M4b Part 2, live contract check | **blocked** (ADR-0014) |
 | M5 AI Scientist v3 isolation | **blocked**; the adapter is a fail-closed stub |
 
 ## The blocking condition

@@ -35,6 +35,8 @@ DIGEST_RE = re.compile(r"^[a-z0-9][a-z0-9._/\-]*@sha256:[0-9a-f]{64}$")
 LOCAL_TAG_RE = re.compile(r"^airos-local/[a-z0-9][a-z0-9._\-]*:[A-Za-z0-9._\-]+$")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_.\-]{0,62}$")
 DENY_SUBSTRINGS = ("docker.sock", "eval-holdout", "final_evaluation", "airos.db", ".env", "/config", ".git", "/etc", "/root", "/home", "/proc", "/sys")
+# WSL's own shared directories (interop socket; cross-distribution mounts such as Docker Desktop's). Refused whatever run_root says.
+DENY_ROOTS = ("/run/WSL", "/var/run/WSL", "/mnt/wsl")
 MAX_PIDS = 256
 WORK, INPUTS, OUT = "/work", "/inputs", "/outputs"
 
@@ -129,6 +131,12 @@ def _mount_problems(spec: RunSpec, policy: SandboxPolicy) -> list[str]:
             problems.append(f"mount target {m.target!r} is not a clean absolute path")
         if m.kind == "tmpfs":
             continue
+        if m.source.startswith("/"):
+            clean = "/" + m.source.lstrip("/")          # normpath would keep a leading "//"
+            for candidate in {os.path.normpath(clean), _norm_host_path(clean)}:
+                if any(_within(candidate.lower(), d.lower()) for d in DENY_ROOTS):
+                    problems.append(f"mount source {m.source!r} is under a shared WSL directory")
+                    break
         if m.kind == "volume":
             if m.source != policy.codex_login_volume or spec.role != "director":
                 problems.append(f"named volume {m.source!r} is only allowed as the Director's own login volume")

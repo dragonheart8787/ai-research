@@ -14,6 +14,7 @@ from typing import Literal, Protocol
 
 from airos.agents.real.cli import MAX_CLI_OUTPUT_BYTES, CliError, CliInvocation, CliResult
 from airos.auth import BASE_ENV, CLAUDE_TOKEN_VAR, is_forbidden_env_name
+from airos.sandbox.endpoint import EndpointError, preflight
 from airos.sandbox.spec import (
     CONTAINER_ROLES,
     RunSpec,
@@ -33,13 +34,17 @@ class DockerClient(Protocol):
 
 
 class SubprocessDockerClient:
-    """Runs the `docker` CLI with EXACTLY the given environment (shell=False). This is the one place a host process is spawned for the sandbox;
-    it is never reached by a test in CI (no daemon, no subprocess in tests)."""
+    """Runs the `docker` CLI with EXACTLY the given environment (shell=False). This is the one place a host process is spawned for the sandbox.
+    Every call first passes `endpoint.preflight` on its DOCKER_HOST; offline tests never reach the spawn."""
 
     def run(self, argv: Sequence[str], env: Mapping[str, str], stdin: str | None, timeout_s: int) -> CliResult:
         for name in env:
             if is_forbidden_env_name(name):
                 raise CliError(f"forbidden variable {name} in the docker client environment")
+        try:            # `docker kill` stays possible while Docker Desktop is present: refusing it would leave a timed-out container running
+            preflight(env.get("DOCKER_HOST"), starts_container=list(argv[:2]) != ["docker", "kill"])
+        except EndpointError as exc:
+            raise CliError(f"docker endpoint refused: {exc}") from exc
         try:
             proc = subprocess.run(  # noqa: S603 - argv list, shell=False, explicit env
                 list(argv), input=(stdin or "").encode(), env=dict(env), capture_output=True, timeout=timeout_s, check=False)

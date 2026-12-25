@@ -205,3 +205,36 @@ def test_resource_limits_come_from_policy_or_the_contract_and_are_bounded():
 
 def test_protected_roots_are_declared_by_the_helper_policy():
     assert {str(p) for p in PROTECTED} == {"/srv/airos/data/eval-holdout", "/srv/airos/data/cas"}
+
+
+WSL_SHARED = ("/run/WSL", "/run/WSL/2_interop", "/var/run/WSL/2_interop", "/run/wsl/x", "//run/WSL/x", "/mnt/wsl", "/mnt/wsl/docker-desktop",
+              "/mnt/wsl/docker-desktop/shared-sockets/guest-services/docker.proxy.sock", "/mnt/wsl/../wsl/x")
+
+
+@pytest.mark.parametrize("role", CONTAINER_ROLES)
+def test_no_run_spec_has_a_mount_source_under_the_shared_wsl_directories(role):
+    sources = [m.source for m in spec_for(role).mounts if m.kind != "tmpfs"]
+    assert sources and not [s for s in sources if s.lower().startswith(("/run/wsl", "/var/run/wsl", "/mnt/wsl"))]
+
+
+@pytest.mark.parametrize("source", WSL_SHARED)
+def test_a_shared_wsl_mount_source_is_rejected_for_its_own_reason(source):
+    for m in (Mount("bind", source, "/work", False), Mount("volume", source, "/codex-home", False)):
+        problems = validate_run_spec(_with_mounts("director", replace={m.target: m}), POL)
+        assert any("shared WSL directory" in p for p in problems), (m.kind, problems)
+
+
+@pytest.mark.parametrize("root", ["/run/WSL", "/mnt/wsl", "/mnt/wsl/docker-desktop"])
+def test_even_a_run_root_under_a_shared_wsl_directory_is_refused(root):
+    """The per-run-directory rule alone would accept these: the sources ARE below run_root."""
+    from pathlib import Path
+
+    with pytest.raises(SpecError, match="shared WSL directory"):
+        spec_for("executor", pol=policy(Path(root)))
+
+
+def test_a_symlinked_run_directory_into_a_shared_wsl_directory_is_refused(tmp_path):
+    (tmp_path / "ws").mkdir()
+    os.symlink("/mnt/wsl", tmp_path / "ws" / "run0001")
+    with pytest.raises(SpecError, match="shared WSL directory"):
+        spec_for("executor", pol=policy(tmp_path / "ws"))
